@@ -86,7 +86,7 @@ def run_threads_module(config: dict, state: dict) -> None:
     if threads_cfg.get("auto_reply", True):
         logger.info("--- Threads: Checking Recent Threads for Replies ---")
         try:
-            max_scan = threads_cfg.get("max_threads_to_scan", 3)
+            max_scan = threads_cfg.get("max_threads_to_scan", 5)
             recent = get_recent_threads(state, user_id, limit=max_scan)
             replied_set = set(state.get("threads_replied_ids", []))
             reply_count = 0
@@ -106,7 +106,7 @@ def run_threads_module(config: dict, state: dict) -> None:
                     if not reply_id or reply_id in replied_set:
                         continue
 
-                    # Generate smart response
+                    # Generate smart response with intent analysis
                     reply_msg = generate_reply(thread_text, author, reply_text_body, config)
                     if reply_msg:
                         try:
@@ -117,7 +117,7 @@ def run_threads_module(config: dict, state: dict) -> None:
                         except Exception as e:
                             logger.warning("Failed to publish reply to %s: %s", reply_id, e)
                     else:
-                        # Skipped (spam or crypto)
+                        # Low-intent, emoji-only, or filtered spam -> mark as processed so we don't re-scan
                         replied_set.add(reply_id)
 
             state["threads_replied_ids"] = list(replied_set)
@@ -186,13 +186,13 @@ def run_instagram_module(config: dict, state: dict) -> None:
                     if not comment_id:
                         continue
 
-                    # Auto-Like Comment
+                    # Auto-Like EVERY valid comment first
                     if auto_like and comment_id not in liked_set:
                         if like_comment(ig_user_id, comment_id, token):
                             liked_set.add(comment_id)
                             likes_sent += 1
 
-                    # Auto-Reply to Comment
+                    # Auto-Reply to Comment with upgraded intent analysis
                     if auto_reply and comment_id not in replied_set:
                         reply_msg = generate_reply(caption, author, comment_text, config)
                         if reply_msg:
@@ -201,7 +201,7 @@ def run_instagram_module(config: dict, state: dict) -> None:
                                 replied_set.add(comment_id)
                                 replies_sent += 1
                         else:
-                            # Skipped spam / promo
+                            # Skipped spam / low-intent comment -> record so we don't re-evaluate
                             replied_set.add(comment_id)
 
             state["ig_liked_ids"] = list(liked_set)
