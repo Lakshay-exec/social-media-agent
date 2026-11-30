@@ -5,13 +5,17 @@
   "post_styles": [
     "MINI_REVIEW",
     "QUESTION_DEBATE",
-    "HOT_TAKE"
+    "HOT_TAKE",
+    "TREND_REACTION"
   ],
   "trending_keywords": [
     "valorant patch",
     "valorant meta",
     "psychological anime",
-    "anime seasonal review"
+    "anime seasonal review",
+    "game awards 2026",
+    "gaming setup",
+    "tactical shooter"
   ],
   "threads": {
     "enabled": true,
