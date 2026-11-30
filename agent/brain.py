@@ -2,17 +2,16 @@
 agent/brain.py
 AI reasoning engine powered by the official google-genai SDK.
 Generates human-like, non-corporate social media posts incorporating real-time
-trending search keywords, and authentic, smart peer replies with intent reasoning.
+multi-source trending research, and authentic peer replies with intent reasoning.
 """
 import logging
 import os
 import random
 import re
-import urllib.parse
-import urllib.request
-import json
 from google import genai
 from google.genai import types
+
+from agent.trending import get_trending_research
 
 logger = logging.getLogger(__name__)
 
@@ -28,38 +27,14 @@ STYLE_DESCRIPTIONS = {
     "HOT_TAKE": (
         "Drop a spicy, controversial 1-2 line opinion that challenges consensus and sparks discussion."
     ),
+    "TREND_REACTION": (
+        "React spontaneously to something buzzing right now in gaming, anime, or culture with a relatable take."
+    ),
 }
 
 INCOMPLETE_TRAILERS = {
     "and", "or", "but", "with", "the", "a", "an", "zero", "my", "to", "in", "of", "for", "on", "at", "if", "then"
 }
-
-
-def fetch_trending_keywords(niche_keywords: list[str] | None = None) -> list[str]:
-    """
-    Fetches live autocomplete and trending search queries based on the account's niche
-    (e.g. Valorant, anime, gaming). This gives the bot real-time relevance and higher engagement.
-    """
-    if not niche_keywords:
-        niche_keywords = ["valorant", "anime", "gaming", "patch"]
-
-    discovered_trends = []
-    base_query = random.choice(niche_keywords)
-
-    try:
-        url = f"https://suggestqueries.google.com/complete/search?client=chrome&q={urllib.parse.quote(base_query)}"
-        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"})
-        with urllib.request.urlopen(req, timeout=5) as resp:
-            data = json.loads(resp.read().decode("utf-8", errors="ignore"))
-            if len(data) > 1 and isinstance(data[1], list):
-                # Filter out pure URLs
-                suggestions = [s for s in data[1] if isinstance(s, str) and not s.startswith("http") and len(s) > 3]
-                discovered_trends.extend(suggestions[:6])
-                logger.info("Discovered trending keywords for '%s': %s", base_query, suggestions[:4])
-    except Exception as e:
-        logger.warning("Could not fetch search trends for '%s': %s", base_query, e)
-
-    return discovered_trends
 
 
 def _clean_generated_text(text: str) -> str:
@@ -107,14 +82,14 @@ def _get_genai_client() -> genai.Client:
 def generate_post(config: dict) -> str:
     """
     Generates an authentic, human-like social post under 350 characters
-    matching user's niche, persona, custom instructions, and live trending topics.
+    matching user's niche, persona, custom instructions, and multi-source trending research.
     """
     client = _get_genai_client()
     primary_model = config.get("gemini_model", "gemini-3.8-flash")
-    niche = config.get("niche", "Competitive Gaming and Anime")
+    niche = config.get("niche", "Competitive Gaming, Valorant, and Dark Psychological Anime")
     persona = config.get("persona", "A casual 20-something creator posting raw thoughts from their phone.")
     custom_instructions = config.get("custom_instructions", "Never sound like AI. Maximum 1 hashtag or none.")
-    post_styles = config.get("post_styles", ["MINI_REVIEW", "QUESTION_DEBATE", "HOT_TAKE"])
+    post_styles = config.get("post_styles", ["MINI_REVIEW", "QUESTION_DEBATE", "HOT_TAKE", "TREND_REACTION"])
 
     selected_style = random.choice(post_styles) if post_styles else "HOT_TAKE"
     style_desc = STYLE_DESCRIPTIONS.get(
@@ -122,9 +97,15 @@ def generate_post(config: dict) -> str:
         "Share an authentic thought that sparks discussion."
     )
 
-    # Ingest live trending keyword suggestions
-    trends = fetch_trending_keywords(["valorant", "anime", "gaming", "psychological anime"])
-    trending_context = f"\nRelevant trending search topics today: {', '.join(trends[:4])}\n(Optionally integrate or react to one of these if it fits naturally)\n" if trends else ""
+    # Ingest live multi-source trending research
+    research_data = get_trending_research(config)
+    trending_context = ""
+    if research_data.get("prompt_summary"):
+        trending_context = f"""
+LIVE RESEARCH & CURRENT TRENDING TOPICS TODAY:
+{research_data['prompt_summary']}
+* Tip: Weave in, react to, or debate one of these live trending topics to maximize viral reach on Threads!
+"""
 
     prompt = f"""You are posting authentic thoughts on Meta Threads from your phone.
 
@@ -141,7 +122,7 @@ User Custom Guidelines:
 {custom_instructions}
 
 Strict Generation Rules:
-1. Under 350 characters total. Keep it natural, punchy, and conversational.
+1. Under 350 characters total. Keep it natural, punchy, and conversational (lowercase is fine).
 2. Never sound corporate, promotional, or like an AI bot. No generic clichés or inspirational quotes.
 3. Maximum 1 hashtag at the end, or zero hashtags.
 4. MUST BE A 100% COMPLETE, FINISHED THOUGHT. Never trail off mid-sentence.
@@ -242,7 +223,6 @@ Otherwise: output ONLY the reply text, no quotes or explanations.
                 config=types.GenerateContentConfig(
                     temperature=0.75,
                     max_output_tokens=80,
-                    # Provide thinking budget so model properly analyzes intent first
                     thinking_config=types.ThinkingConfig(thinking_budget=1024),
                 ),
             )
@@ -254,11 +234,9 @@ Otherwise: output ONLY the reply text, no quotes or explanations.
                 logger.info("Comment by @%s flagged as SKIP (spam/low-intent).", author)
                 return None
 
-            # Clean any trailing quotes or multi-line outputs
             lines = [l.strip() for l in cleaned.split("\n") if l.strip()]
             reply = lines[0] if lines else cleaned
 
-            # Ensure complete sentence without artificial truncation
             logger.info("Generated high-quality reply to @%s: %s", author, reply)
             return reply
 
