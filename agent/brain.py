@@ -1,13 +1,16 @@
 """
 agent/brain.py
 AI reasoning engine powered by the official google-genai SDK.
-Generates human-like, non-corporate social media posts and authentic peer replies
-for Meta Threads and Instagram.
+Generates human-like, non-corporate social media posts incorporating real-time
+trending search keywords, and authentic, smart peer replies with intent reasoning.
 """
 import logging
 import os
 import random
 import re
+import urllib.parse
+import urllib.request
+import json
 from google import genai
 from google.genai import types
 
@@ -30,6 +33,33 @@ STYLE_DESCRIPTIONS = {
 INCOMPLETE_TRAILERS = {
     "and", "or", "but", "with", "the", "a", "an", "zero", "my", "to", "in", "of", "for", "on", "at", "if", "then"
 }
+
+
+def fetch_trending_keywords(niche_keywords: list[str] | None = None) -> list[str]:
+    """
+    Fetches live autocomplete and trending search queries based on the account's niche
+    (e.g. Valorant, anime, gaming). This gives the bot real-time relevance and higher engagement.
+    """
+    if not niche_keywords:
+        niche_keywords = ["valorant", "anime", "gaming", "patch"]
+
+    discovered_trends = []
+    base_query = random.choice(niche_keywords)
+
+    try:
+        url = f"https://suggestqueries.google.com/complete/search?client=chrome&q={urllib.parse.quote(base_query)}"
+        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"})
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            data = json.loads(resp.read().decode("utf-8", errors="ignore"))
+            if len(data) > 1 and isinstance(data[1], list):
+                # Filter out pure URLs
+                suggestions = [s for s in data[1] if isinstance(s, str) and not s.startswith("http") and len(s) > 3]
+                discovered_trends.extend(suggestions[:6])
+                logger.info("Discovered trending keywords for '%s': %s", base_query, suggestions[:4])
+    except Exception as e:
+        logger.warning("Could not fetch search trends for '%s': %s", base_query, e)
+
+    return discovered_trends
 
 
 def _clean_generated_text(text: str) -> str:
@@ -77,7 +107,7 @@ def _get_genai_client() -> genai.Client:
 def generate_post(config: dict) -> str:
     """
     Generates an authentic, human-like social post under 350 characters
-    matching user's niche, persona, and custom instructions.
+    matching user's niche, persona, custom instructions, and live trending topics.
     """
     client = _get_genai_client()
     primary_model = config.get("gemini_model", "gemini-3.8-flash")
@@ -92,6 +122,10 @@ def generate_post(config: dict) -> str:
         "Share an authentic thought that sparks discussion."
     )
 
+    # Ingest live trending keyword suggestions
+    trends = fetch_trending_keywords(["valorant", "anime", "gaming", "psychological anime"])
+    trending_context = f"\nRelevant trending search topics today: {', '.join(trends[:4])}\n(Optionally integrate or react to one of these if it fits naturally)\n" if trends else ""
+
     prompt = f"""You are posting authentic thoughts on Meta Threads from your phone.
 
 Account Persona:
@@ -99,7 +133,7 @@ Account Persona:
 
 Niche:
 {niche}
-
+{trending_context}
 Post Style:
 [{selected_style}] {style_desc}
 
@@ -155,39 +189,46 @@ Strict Generation Rules:
 
 def generate_reply(post_context: str, author: str, comment_text: str, config: dict) -> str | None:
     """
-    Evaluates incoming comments on Threads or Instagram.
-    Returns None if the comment is spam/crypto/bot promo (SKIP),
-    otherwise drafts a casual 1-sentence peer reply (max 15 words).
+    Intelligently analyzes incoming comments on Threads or Instagram.
+    1. Filters spam/crypto/bot self-promotion (returns None -> bot likes comment and skips replying).
+    2. Uses step-by-step reasoning to understand tone (humor, disagreement, hype, sincere question).
+    3. Drafts a complete, natural, witty peer response without awkward chopping.
     """
     client = _get_genai_client()
     primary_model = config.get("gemini_model", "gemini-3.8-flash")
     persona = config.get("persona", "A casual creator replying to comments.")
     custom_instructions = config.get("custom_instructions", "Keep it authentic, blunt, and natural.")
 
-    prompt = f"""You are managing comments on your social media post.
+    prompt = f"""You are reviewing and replying to a comment on your social media post.
 
 Persona:
 {persona}
 
-Custom Instructions:
+Custom Tone:
 {custom_instructions}
 
 Context:
 - Your Post: "{post_context}"
-- User @{author} commented: "{comment_text}"
+- Commenter: @{author}
+- Comment: "{comment_text}"
 
-Decision Task:
-1. SPAM / SCAM / SELF-PROMO FILTER:
-   If the comment is spam, crypto/trading solicitation, bot follow-bait, adult promo,
-   or completely irrelevant self-advertisement, output ONLY: SKIP
+Decision Framework:
+1. Intent & Spam Analysis:
+   - If the comment is automated bot spam, crypto/trading solicitation, "check bio", follow-for-follow, or self-promotion, decide: SKIP.
+   - If the comment is purely random letters or meaningless spam, decide: SKIP.
 
-2. CASUAL PEER REPLY:
-   If it is a real human comment:
-   - Draft a natural, witty 1-sentence peer-to-peer reply.
-   - STRICT CONSTRAINT: Maximum 15 words total.
-   - Do NOT include @mentions or greetings like "Hey @{author}".
-   - Do NOT wrap in quotes.
-   - Output ONLY the reply sentence.
+2. Authentic Human Engagement:
+   - If it's a real person reacting, complimenting, debating, or asking something:
+     * Analyze what they actually mean.
+     * Craft ONE concise, complete, natural peer reply (typically 4-15 words).
+     * Do NOT truncate or cut off mid-thought.
+     * Do NOT prefix with "@username" or "Hey @{author}".
+     * Do NOT use robotic phrases like "Thank you for commenting!" or "Great point!".
+     * Match their energy with witty banter, agreement, or a fun comeback.
+
+Output Format:
+If skipping: output exactly the word SKIP
+Otherwise: output ONLY the reply text, no quotes or explanations.
 """
 
     models_to_try = [primary_model, "gemini-3-flash-preview", "gemini-3.1-flash-lite"]
@@ -200,8 +241,9 @@ Decision Task:
                 contents=prompt,
                 config=types.GenerateContentConfig(
                     temperature=0.75,
-                    max_output_tokens=60,
-                    thinking_config=types.ThinkingConfig(thinking_budget=0),
+                    max_output_tokens=80,
+                    # Provide thinking budget so model properly analyzes intent first
+                    thinking_config=types.ThinkingConfig(thinking_budget=1024),
                 ),
             )
 
@@ -209,15 +251,16 @@ Decision Task:
             cleaned = _clean_generated_text(raw_text)
 
             if cleaned.upper() == "SKIP" or cleaned.upper().startswith("SKIP"):
-                logger.info("Comment by @%s flagged as SKIP (spam/irrelevant/promo).", author)
+                logger.info("Comment by @%s flagged as SKIP (spam/low-intent).", author)
                 return None
 
-            words = cleaned.split()
-            if len(words) > 15:
-                cleaned = " ".join(words[:15])
+            # Clean any trailing quotes or multi-line outputs
+            lines = [l.strip() for l in cleaned.split("\n") if l.strip()]
+            reply = lines[0] if lines else cleaned
 
-            logger.info("Generated reply to @%s: %s", author, cleaned)
-            return cleaned
+            # Ensure complete sentence without artificial truncation
+            logger.info("Generated high-quality reply to @%s: %s", author, reply)
+            return reply
 
         except Exception as e:
             logger.warning("Error evaluating reply with model %s: %s", model_name, e)
