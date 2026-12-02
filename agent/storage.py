@@ -19,7 +19,8 @@ DEFAULT_CONFIG = {
         "enabled": True,
         "auto_post": True,
         "auto_reply": True,
-        "max_threads_to_scan": 3,
+        "prefer_gaming_updates": True,
+        "max_threads_to_scan": 5,
     },
     "instagram": {
         "enabled": True,
@@ -34,6 +35,7 @@ DEFAULT_STATE = {
     "threads_replied_ids": [],
     "ig_replied_ids": [],
     "ig_liked_ids": [],
+    "posted_news_urls": [],
     "last_post_id": None,
 }
 
