@@ -17,10 +17,26 @@
     "gaming setup",
     "tactical shooter"
   ],
+  "gaming_update_keywords": [
+    "valorant",
+    "patch",
+    "buff",
+    "nerf",
+    "update",
+    "riot",
+    "esports",
+    "cs2",
+    "gta",
+    "fortnite",
+    "fps",
+    "anime",
+    "steam"
+  ],
   "threads": {
     "enabled": true,
     "auto_post": true,
     "auto_reply": true,
+    "prefer_gaming_updates": true,
     "max_threads_to_scan": 5
   },
   "instagram": {
