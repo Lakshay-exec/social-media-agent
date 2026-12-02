@@ -15,7 +15,7 @@ try:
 except ImportError:
     pass
 
-from agent.brain import generate_post, generate_reply
+from agent.brain import generate_gaming_update_post, generate_post, generate_reply
 from agent.instagram_api import (
     auto_refresh_ig_token,
     get_active_ig_token,
@@ -34,6 +34,7 @@ from agent.threads_api import (
     publish_threads_post,
     reply_to_thread,
 )
+from agent.trending import fetch_gaming_updates
 
 logging.basicConfig(
     level=logging.INFO,
@@ -72,9 +73,39 @@ def run_threads_module(config: dict, state: dict) -> None:
     if threads_cfg.get("auto_post", True):
         logger.info("--- Threads: Generating and Publishing Post ---")
         try:
-            post_text = generate_post(config)
-            logger.info("Generated post draft:\n%s", post_text)
-            result = publish_threads_post(post_text, state, user_id)
+            posted_urls = state.get("posted_news_urls", [])
+            selected_update = None
+
+            if threads_cfg.get("prefer_gaming_updates", True):
+                updates = fetch_gaming_updates(
+                    seen_urls=set(posted_urls),
+                    preferred_keywords=config.get("gaming_update_keywords"),
+                    require_image=True,
+                )
+                if updates:
+                    selected_update = updates[0]
+
+            if selected_update:
+                logger.info(
+                    "Selected gaming update [%s]: %s",
+                    selected_update.get("source"),
+                    selected_update.get("title"),
+                )
+                post_text = generate_gaming_update_post(config, selected_update)
+                logger.info("Generated gaming update draft:\n%s", post_text)
+                result = publish_threads_post(
+                    post_text,
+                    state,
+                    user_id,
+                    image_url=selected_update.get("image_url"),
+                )
+                posted_urls.append(selected_update["url"])
+                state["posted_news_urls"] = posted_urls[-50:]
+            else:
+                post_text = generate_post(config)
+                logger.info("Generated post draft:\n%s", post_text)
+                result = publish_threads_post(post_text, state, user_id)
+
             post_id = result.get("id")
             if post_id:
                 state["last_post_id"] = post_id
