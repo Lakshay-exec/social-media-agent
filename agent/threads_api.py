@@ -55,31 +55,51 @@ def auto_refresh_threads_token(state: dict) -> bool:
         return False
 
 
-def publish_threads_post(post_text: str, state: dict, user_id: str) -> dict:
+def publish_threads_post(
+    post_text: str,
+    state: dict,
+    user_id: str,
+    image_url: str | None = None,
+) -> dict:
     """
-    Publishes a new text post to Meta Threads using the official 2-step container flow.
-    Step 1: POST /{user_id}/threads (media_type=TEXT, text=post_text)
-    Step 2: Sleep 30s for Meta container processing
-    Step 3: POST /{user_id}/threads_publish (creation_id=container_id)
+    Publishes a new post to Meta Threads using the official 2-step container flow.
+    Supports both IMAGE posts (with text caption) and TEXT-only posts.
+    If an IMAGE container fails (e.g. external CDN blocks Meta crawler), falls back to TEXT.
     """
     token = get_active_threads_token(state)
     if not token or not user_id:
         raise ValueError("Missing Threads credentials (token or user_id).")
 
     headers = {"Authorization": f"Bearer {token}"}
-
-    # Step 1: Create Container
-    logger.info("Step 1: Creating Threads post container...")
     create_url = f"{THREADS_BASE_URL}/{user_id}/threads"
-    create_payload = {
-        "media_type": "TEXT",
-        "text": post_text,
-    }
-    create_res = requests.post(create_url, headers=headers, json=create_payload, timeout=30)
-    create_res.raise_for_status()
-    container_id = create_res.json().get("id")
+
+    container_id = None
+    if image_url:
+        logger.info("Step 1: Creating Threads IMAGE container with image: %s", image_url)
+        img_payload = {
+            "media_type": "IMAGE",
+            "image_url": image_url,
+            "text": post_text,
+        }
+        try:
+            create_res = requests.post(create_url, headers=headers, json=img_payload, timeout=30)
+            create_res.raise_for_status()
+            container_id = create_res.json().get("id")
+        except requests.exceptions.RequestException as e:
+            logger.warning("Threads IMAGE container creation failed (%s). Falling back to TEXT post.", e)
+
     if not container_id:
-        raise RuntimeError(f"Failed to obtain container ID from Meta: {create_res.text}")
+        logger.info("Step 1: Creating Threads TEXT post container...")
+        text_payload = {
+            "media_type": "TEXT",
+            "text": post_text,
+        }
+        create_res = requests.post(create_url, headers=headers, json=text_payload, timeout=30)
+        create_res.raise_for_status()
+        container_id = create_res.json().get("id")
+
+    if not container_id:
+        raise RuntimeError("Failed to obtain container ID from Meta.")
 
     logger.info("Container %s created. Waiting 30s for Meta processing...", container_id)
     time.sleep(30)
