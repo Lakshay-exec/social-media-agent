@@ -40,7 +40,7 @@ export default {
         JSON.stringify({
           status: "online",
           service: "Instagram AI Autonomous Agent",
-          account: "@" + (env.IG_USERNAME || "acebymistake"),
+          account: "@" + (env.IG_USERNAME || "your_instagram_username"),
           timestamp: new Date().toISOString(),
           engine: "Meta Webhook + 1-Min Cron Active",
         }, null, 2),
@@ -51,7 +51,7 @@ export default {
     // Admin On-Demand Scan & Reply (for instant verification and external 60s cron pingers)
     if (url.pathname === "/admin/scan-now") {
       const key = url.searchParams.get("key");
-      if (key !== (env.ADMIN_KEY || "ace_admin_2026")) {
+      if (!env.ADMIN_KEY || key !== env.ADMIN_KEY) {
         return new Response("Unauthorized", { status: 401 });
       }
 
@@ -81,7 +81,7 @@ export default {
         JSON.stringify({
           status: "active",
           message: "Instagram AI Agent Webhook & Cron Engine is Running 24/7",
-          account: "@" + (env.IG_USERNAME || "acebymistake"),
+          account: "@" + (env.IG_USERNAME || "your_instagram_username"),
         }, null, 2),
         { status: 200, headers: { "Content-Type": "application/json" } }
       );
@@ -111,7 +111,7 @@ export default {
 async function scanAndReplyInstagram(env) {
   const token = env.IG_ACCESS_TOKEN;
   const igId = env.IG_USER_ID;
-  const myUsername = (env.IG_USERNAME || "acebymistake").toLowerCase();
+  const myUsername = (env.IG_USERNAME || "your_instagram_username").toLowerCase();
   const MAX_REPLIES_PER_RUN = 3; // Keep runs fast (< 3s) and avoid subrequest limits
 
   const summary = {
@@ -213,7 +213,7 @@ async function scanAndReplyInstagram(env) {
 async function handleMetaWebhook(payload, env) {
   if (!payload || !payload.entry) return;
 
-  const myUsername = (env.IG_USERNAME || "acebymistake").toLowerCase();
+  const myUsername = (env.IG_USERNAME || "your_instagram_username").toLowerCase();
 
   for (const entry of payload.entry) {
     for (const change of entry.changes || []) {
@@ -343,7 +343,7 @@ async function generateGeminiReply(commentText, author, env) {
   const apiKey = env.GEMINI_API_KEY;
   if (!apiKey) return null;
 
-  const prompt = `You are a competitive gamer and anime enthusiast managing comments on your Instagram profile and Reels (@${env.IG_USERNAME || "acebymistake"}).
+  const prompt = `You are a competitive gamer and anime enthusiast managing comments on your Instagram profile and Reels (@${env.IG_USERNAME || "your_instagram_username"}).
 Comment from @${author}: "${commentText}"
 If spam, hate speech, or promotion, reply strictly: SKIP.
 Otherwise, reply with a natural witty 1-sentence reply with 1-2 expressive emojis (under 12 words). No quotes, no @${author}.`;
