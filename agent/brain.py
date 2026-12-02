@@ -79,13 +79,55 @@ def _get_genai_client() -> genai.Client:
     )
 
 
+def _run_post_generation(prompt: str, config: dict, label: str) -> str:
+    """Shared Gemini generation + validation loop for Threads posts."""
+    client = _get_genai_client()
+    primary_model = config.get("gemini_model", "gemini-3.8-flash")
+
+    models_to_try = [primary_model]
+    for fallback in ["gemini-3-flash-preview", "gemini-3.1-flash-lite"]:
+        if fallback not in models_to_try:
+            models_to_try.append(fallback)
+
+    last_candidate = ""
+    for model_name in models_to_try:
+        for attempt in range(2):
+            try:
+                logger.info("Generating %s with model %s (attempt %d)...", label, model_name, attempt + 1)
+                response = client.models.generate_content(
+                    model=model_name,
+                    contents=prompt,
+                    config=types.GenerateContentConfig(
+                        temperature=0.85,
+                        max_output_tokens=180,
+                        thinking_config=types.ThinkingConfig(thinking_budget=0),
+                    ),
+                )
+
+                raw_text = response.text or ""
+                cleaned = _clean_generated_text(raw_text)
+
+                if _is_valid_complete_post(cleaned):
+                    logger.info("Successfully generated %s (%d chars): %s", label, len(cleaned), cleaned)
+                    return cleaned
+
+                last_candidate = cleaned
+                logger.warning("Post candidate did not meet quality/length bounds (%d chars): '%s'.", len(cleaned), cleaned)
+            except Exception as e:
+                logger.warning("Model %s attempt %d encountered error: %s", model_name, attempt + 1, e)
+
+    if last_candidate and 25 <= len(last_candidate) <= 380:
+        logger.info("Using last valid candidate as fallback.")
+        return last_candidate
+
+    raise RuntimeError(f"Failed to generate valid {label} across all available Gemini models.")
+
+
 def generate_post(config: dict) -> str:
     """
     Generates an authentic, human-like social post under 350 characters
     matching user's niche, persona, custom instructions, and multi-source trending research.
     """
-    client = _get_genai_client()
-    primary_model = config.get("gemini_model", "gemini-3.8-flash")
     niche = config.get("niche", "Competitive Gaming, Valorant, and Dark Psychological Anime")
     persona = config.get("persona", "A casual 20-something creator posting raw thoughts from their phone.")
     custom_instructions = config.get("custom_instructions", "Never sound like AI. Maximum 1 hashtag or none.")
@@ -97,7 +139,6 @@ def generate_post(config: dict) -> str:
         "Share an authentic thought that sparks discussion."
     )
 
-    # Ingest live multi-source trending research
     research_data = get_trending_research(config)
     trending_context = ""
     if research_data.get("prompt_summary"):
@@ -128,44 +169,43 @@ Strict Generation Rules:
 4. MUST BE A 100% COMPLETE, FINISHED THOUGHT. Never trail off mid-sentence.
 5. Output ONLY the raw post text. No preamble, no quotes around the text.
 """
+    return _run_post_generation(prompt, config, f"post ({selected_style})")
 
-    models_to_try = [primary_model]
-    for fallback in ["gemini-3-flash-preview", "gemini-3.1-flash-lite"]:
-        if fallback not in models_to_try:
-            models_to_try.append(fallback)
 
-    last_candidate = ""
-    for model_name in models_to_try:
-        for attempt in range(2):
-            try:
-                logger.info("Generating post with model %s (attempt %d, style: %s)...", model_name, attempt + 1, selected_style)
-                response = client.models.generate_content(
-                    model=model_name,
-                    contents=prompt,
-                    config=types.GenerateContentConfig(
-                        temperature=0.88,
-                        max_output_tokens=180,
-                        thinking_config=types.ThinkingConfig(thinking_budget=0),
-                    ),
-                )
+def generate_gaming_update_post(config: dict, update_item: dict) -> str:
+    """
+    Generates an engaging Threads reaction/news caption for a live gaming update
+    to pair with its attached image.
+    """
+    persona = config.get("persona", "A 20-year-old gamer posting raw, casual thoughts from their phone.")
+    custom_instructions = config.get("custom_instructions", "Use natural phrasing and occasional lowercase.")
+    title = update_item.get("title", "")
+    summary = update_item.get("summary", "")
+    source = update_item.get("source", "Gaming News")
 
-                raw_text = response.text or ""
-                cleaned = _clean_generated_text(raw_text)
+    prompt = f"""You are posting a real-time gaming update with an attached image on Meta Threads.
 
-                if _is_valid_complete_post(cleaned):
-                    logger.info("Successfully generated post (%d chars): %s", len(cleaned), cleaned)
-                    return cleaned
+Account Persona:
+{persona}
 
-                last_candidate = cleaned
-                logger.warning("Post candidate did not meet quality/length bounds (%d chars): '%s'.", len(cleaned), cleaned)
-            except Exception as e:
-                logger.warning("Model %s attempt %d encountered error: %s", model_name, attempt + 1, e)
+User Custom Guidelines:
+{custom_instructions}
 
-    if last_candidate and 25 <= len(last_candidate) <= 380:
-        logger.info("Using last valid candidate as fallback.")
-        return last_candidate
+Gaming Update Details ({source}):
+- Headline: {title}
+- Summary: {summary}
 
-    raise RuntimeError("Failed to generate valid social post across all available Gemini models.")
+Task:
+Write a punchy, natural Threads caption reacting to this gaming update (an image will be attached automatically).
+Rules:
+1. Share the key news/update cleanly in your own casual gamer voice, then add a quick take or ask a question to spark replies.
+2. Under 320 characters total. Keep it natural, lowercase-friendly, and non-robotic.
+3. Do NOT include any URLs or "link in bio" or "read more".
+4. Do NOT start with "Breaking:" or "News alert:".
+5. Maximum 1 hashtag at the end, or zero hashtags.
+6. MUST BE A 100% COMPLETE, FINISHED THOUGHT. Output ONLY the raw caption text.
+"""
+    return _run_post_generation(prompt, config, "gaming update post")
 
 
 def generate_reply(post_context: str, author: str, comment_text: str, config: dict) -> str | None:
