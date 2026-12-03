@@ -45,5 +45,5 @@
     "auto_like_comments": true,
     "max_posts_to_scan": 5
   },
-  "gemini_model": "gemini-3.8-flash"
+  "gemini_model": "gemini-3-flash-preview"
 }

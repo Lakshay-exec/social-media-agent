@@ -2,8 +2,8 @@ name: Social Media AI Agent
 
 on:
   schedule:
-    # Runs every 6 hours
-    - cron: "0 */6 * * *"
+    # Runs every 4 hours at minute 17 (avoids :00 UTC runner congestion)
+    - cron: "17 */4 * * *"
   workflow_dispatch:
 
 permissions:
