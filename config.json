@@ -37,6 +37,7 @@
     "auto_post": true,
     "auto_reply": true,
     "prefer_gaming_updates": true,
+    "post_interval_hours": 3.75,
     "max_threads_to_scan": 5
   },
   "instagram": {

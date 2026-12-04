@@ -37,6 +37,7 @@ DEFAULT_STATE = {
     "ig_liked_ids": [],
     "posted_news_urls": [],
     "last_post_id": None,
+    "last_post_at": None,
 }
 
 

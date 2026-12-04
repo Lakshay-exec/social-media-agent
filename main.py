@@ -7,6 +7,7 @@ publishing, automated comment liking, smart peer replies, and state persistence.
 import logging
 import os
 import sys
+from datetime import datetime, timezone
 
 # Attempt local .env loading
 try:
@@ -44,6 +45,29 @@ logging.basicConfig(
 logger = logging.getLogger("social-agent")
 
 
+def _is_threads_post_due(state: dict, threads_cfg: dict) -> bool:
+    """Returns True if manual dispatch or >= post_interval_hours elapsed since last_post_at."""
+    if os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch":
+        return True
+    last_raw = state.get("last_post_at")
+    if not last_raw:
+        return True
+    try:
+        last_dt = datetime.fromisoformat(last_raw.replace("Z", "+00:00"))
+        elapsed_hours = (datetime.now(timezone.utc) - last_dt).total_seconds() / 3600.0
+        interval_hours = float(threads_cfg.get("post_interval_hours", 3.75))
+        if elapsed_hours < interval_hours:
+            logger.info(
+                "Threads cooldown active: %.2fh elapsed since last post (interval %.2fh). Skipping post.",
+                elapsed_hours,
+                interval_hours,
+            )
+            return False
+    except Exception as e:
+        logger.warning("Could not parse last_post_at '%s': %s. Proceeding to post.", last_raw, e)
+    return True
+
+
 def run_threads_module(config: dict, state: dict) -> None:
     """Executes the Threads pipeline if enabled and credentials exist."""
     threads_cfg = config.get("threads", {})
@@ -70,7 +94,7 @@ def run_threads_module(config: dict, state: dict) -> None:
         logger.warning("Threads token refresh encountered an issue: %s", e)
 
     # 2. Automated Content Creation & Publishing
-    if threads_cfg.get("auto_post", True):
+    if threads_cfg.get("auto_post", True) and _is_threads_post_due(state, threads_cfg):
         logger.info("--- Threads: Generating and Publishing Post ---")
         try:
             posted_urls = state.get("posted_news_urls", [])
@@ -109,6 +133,7 @@ def run_threads_module(config: dict, state: dict) -> None:
             post_id = result.get("id")
             if post_id:
                 state["last_post_id"] = post_id
+                state["last_post_at"] = datetime.now(timezone.utc).isoformat()
                 logger.info("Threads post published successfully! ID: %s", post_id)
         except Exception as e:
             logger.error("Threads post publishing failed: %s", e)

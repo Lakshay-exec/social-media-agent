@@ -2,8 +2,8 @@ name: Social Media AI Agent
 
 on:
   schedule:
-    # Runs every 4 hours at minute 17 (avoids :00 UTC runner congestion)
-    - cron: "17 */4 * * *"
+    # Runs hourly at minute 23; main.py enforces ~4h (3.75h) post cooldown so GitHub cron drops don't starve posts
+    - cron: "23 * * * *"
   workflow_dispatch:
 
 permissions:
@@ -31,6 +31,7 @@ jobs:
 
       - name: Run AI Social Media Agent
         env:
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           THREADS_ACCESS_TOKEN: ${{ secrets.THREADS_ACCESS_TOKEN }}
           THREADS_USER_ID: ${{ secrets.THREADS_USER_ID }}
