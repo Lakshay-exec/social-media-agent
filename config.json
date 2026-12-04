@@ -44,7 +44,7 @@
     "enabled": true,
     "auto_reply_comments": true,
     "auto_like_comments": true,
-    "max_posts_to_scan": 5
+    "max_posts_to_scan": 10
   },
   "gemini_model": "gemini-3-flash-preview"
 }

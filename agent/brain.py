@@ -75,7 +75,7 @@ def _get_genai_client() -> genai.Client:
         raise ValueError("GEMINI_API_KEY environment variable is missing.")
     return genai.Client(
         api_key=api_key,
-        http_options=types.HttpOptions(api_version="v1beta", timeout=60000),
+        http_options=types.HttpOptions(api_version="v1beta", timeout=15000),
     )
 
 

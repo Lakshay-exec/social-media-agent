@@ -230,10 +230,17 @@ def run_instagram_module(config: dict, state: dict) -> bool:
             for media in media_list:
                 media_id = media.get("id")
                 caption = media.get("caption", "")
+                permalink = media.get("permalink", "")
                 if not media_id:
                     continue
 
                 comments = get_media_comments(media_id, token)
+                logger.info(
+                    "Post %s (%s): %d top-level comment(s) fetched.",
+                    media_id,
+                    permalink or media.get("media_type", "MEDIA"),
+                    len(comments),
+                )
                 for comment in comments:
                     comment_id = comment.get("id")
                     comment_text = comment.get("text", "")
@@ -241,6 +248,18 @@ def run_instagram_module(config: dict, state: dict) -> bool:
 
                     if not comment_id:
                         continue
+
+                    if comment_id in liked_set and comment_id in replied_set:
+                        continue
+
+                    logger.info(
+                        "Scanning comment %s by @%s (already_liked=%s, already_replied=%s): %s",
+                        comment_id,
+                        author,
+                        comment_id in liked_set,
+                        comment_id in replied_set,
+                        comment_text[:80],
+                    )
 
                     # Auto-Like EVERY valid comment first
                     if auto_like and comment_id not in liked_set:

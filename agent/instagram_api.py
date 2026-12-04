@@ -172,7 +172,10 @@ def like_comment(ig_user_id: str, comment_id: str, token: str) -> bool:
 
     try:
         res = requests.post(url, headers=headers, json=payload, timeout=25)
-        res.raise_for_status()
+        if not res.ok:
+            logger.warning("Could not like comment %s: %s", comment_id, _meta_error_message(res))
+            time.sleep(1.5)
+            return False
         logger.info("Liked Instagram comment %s successfully.", comment_id)
         time.sleep(1.5)
         return True
