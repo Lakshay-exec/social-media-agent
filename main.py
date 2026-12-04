@@ -182,12 +182,12 @@ def run_threads_module(config: dict, state: dict) -> None:
             logger.error("Threads engagement cycle encountered an error: %s", e)
 
 
-def run_instagram_module(config: dict, state: dict) -> None:
-    """Executes the Instagram pipeline if enabled and credentials exist."""
+def run_instagram_module(config: dict, state: dict) -> bool:
+    """Executes the Instagram pipeline if enabled and credentials exist. Returns False on hard API failure."""
     ig_cfg = config.get("instagram", {})
     if not ig_cfg.get("enabled", True):
         logger.info("Instagram module is disabled in config.json. Skipping.")
-        return
+        return True
 
     ig_user_id = os.environ.get("IG_USER_ID")
     token = get_active_ig_token(state)
@@ -197,7 +197,7 @@ def run_instagram_module(config: dict, state: dict) -> None:
             "Instagram is enabled in config, but IG_USER_ID or IG_ACCESS_TOKEN "
             "is missing from environment. Skipping Instagram module gracefully."
         )
-        return
+        return True
 
     logger.info("=== Processing Instagram ===")
 
@@ -263,8 +263,11 @@ def run_instagram_module(config: dict, state: dict) -> None:
             state["ig_liked_ids"] = list(liked_set)
             state["ig_replied_ids"] = list(replied_set)
             logger.info("Instagram engagement complete: %d likes, %d replies.", likes_sent, replies_sent)
+            return True
         except Exception as e:
             logger.error("Instagram engagement cycle encountered an error: %s", e)
+            return False
+    return True
 
 
 def main():
@@ -281,10 +284,13 @@ def main():
 
     # 3. Run Platform Modules Independently
     run_threads_module(config, state)
-    run_instagram_module(config, state)
+    ig_ok = run_instagram_module(config, state)
 
     # 4. Persist Updated State
     save_state(state)
+    if not ig_ok:
+        logger.error("=== AI Social Media Agent Run Failed (Instagram token/API error) ===")
+        sys.exit(1)
     logger.info("=== AI Social Media Agent Run Completed Successfully ===")
 
 

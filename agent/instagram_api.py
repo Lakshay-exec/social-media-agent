@@ -15,6 +15,20 @@ GRAPH_API_VERSION = "v27.0"
 GRAPH_BASE_URL = f"https://graph.facebook.com/{GRAPH_API_VERSION}"
 
 
+def _meta_error_message(response: requests.Response) -> str:
+    """Extracts Meta Graph API JSON error details without leaking credentials."""
+    try:
+        err = response.json().get("error", {})
+        msg = err.get("message")
+        code = err.get("code")
+        subcode = err.get("error_subcode")
+        if msg:
+            return f"HTTP {response.status_code} (code={code}, subcode={subcode}): {msg}"
+    except Exception:
+        pass
+    return f"HTTP {response.status_code}: {response.text[:300]}"
+
+
 def get_active_ig_token(state: dict) -> str | None:
     """Retrieves active Instagram token from state or environment."""
     return state.get("active_ig_token") or os.environ.get("IG_ACCESS_TOKEN")
@@ -83,7 +97,9 @@ def auto_refresh_ig_token(state: dict, app_id: str | None = None, app_secret: st
             "fb_exchange_token": token,
         }
         res = requests.get(url, params=params, timeout=25)
-        res.raise_for_status()
+        if not res.ok:
+            logger.warning("Instagram auto-refresh failed (%s). Using existing token.", _meta_error_message(res))
+            return False
         data = res.json()
 
         new_token = data.get("access_token")
@@ -112,15 +128,14 @@ def get_recent_media(ig_user_id: str, token: str, limit: int = 5) -> list[dict]:
         "limit": limit,
         "access_token": token,
     }
-    try:
-        res = requests.get(url, params=params, timeout=25)
-        res.raise_for_status()
-        media = res.json().get("data", [])
-        logger.info("Retrieved %d recent Instagram media posts for %s.", len(media), ig_user_id)
-        return media
-    except requests.exceptions.RequestException as e:
-        logger.error("Failed to fetch Instagram recent media for user %s: %s", ig_user_id, e)
-        return []
+    res = requests.get(url, params=params, timeout=25)
+    if not res.ok:
+        err_msg = _meta_error_message(res)
+        logger.error("Failed to fetch Instagram recent media for user %s: %s", ig_user_id, err_msg)
+        raise RuntimeError(f"Instagram media fetch failed: {err_msg}")
+    media = res.json().get("data", [])
+    logger.info("Retrieved %d recent Instagram media posts for %s.", len(media), ig_user_id)
+    return media
 
 
 def get_media_comments(media_id: str, token: str) -> list[dict]:
@@ -135,7 +150,9 @@ def get_media_comments(media_id: str, token: str) -> list[dict]:
     }
     try:
         res = requests.get(url, params=params, timeout=25)
-        res.raise_for_status()
+        if not res.ok:
+            logger.error("Failed to fetch comments for Instagram media %s: %s", media_id, _meta_error_message(res))
+            return []
         return res.json().get("data", [])
     except requests.exceptions.RequestException as e:
         logger.error("Failed to fetch comments for Instagram media %s: %s", media_id, e)
@@ -177,7 +194,9 @@ def reply_to_comment(comment_id: str, reply_text: str, token: str) -> dict | Non
     try:
         logger.info("Replying to Instagram comment %s...", comment_id)
         res = requests.post(url, headers=headers, json=payload, timeout=25)
-        res.raise_for_status()
+        if not res.ok:
+            logger.error("Failed to reply to Instagram comment %s: %s", comment_id, _meta_error_message(res))
+            return None
         result = res.json()
         logger.info("Successfully posted reply to comment %s! Reply ID: %s", comment_id, result.get("id"))
         return result
