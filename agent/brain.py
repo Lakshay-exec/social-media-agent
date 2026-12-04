@@ -85,7 +85,7 @@ def _run_post_generation(prompt: str, config: dict, label: str) -> str:
     primary_model = config.get("gemini_model", "gemini-3.8-flash")
 
     models_to_try = [primary_model]
-    for fallback in ["gemini-3-flash-preview", "gemini-3.1-flash-lite"]:
+    for fallback in ["gemini-3-flash-preview", "gemini-3.1-flash-lite", "gemini-2.5-flash", "gemini-2.5-flash-lite"]:
         if fallback not in models_to_try:
             models_to_try.append(fallback)
 
@@ -252,7 +252,10 @@ If skipping: output exactly the word SKIP
 Otherwise: output ONLY the reply text, no quotes or explanations.
 """
 
-    models_to_try = [primary_model, "gemini-3-flash-preview", "gemini-3.1-flash-lite"]
+    models_to_try = [primary_model]
+    for fallback in ["gemini-3-flash-preview", "gemini-3.1-flash-lite", "gemini-2.5-flash", "gemini-2.5-flash-lite"]:
+        if fallback not in models_to_try:
+            models_to_try.append(fallback)
 
     for model_name in models_to_try:
         try:
@@ -263,7 +266,7 @@ Otherwise: output ONLY the reply text, no quotes or explanations.
                 config=types.GenerateContentConfig(
                     temperature=0.75,
                     max_output_tokens=80,
-                    thinking_config=types.ThinkingConfig(thinking_budget=1024),
+                    thinking_config=types.ThinkingConfig(thinking_budget=0),
                 ),
             )
 
@@ -272,7 +275,7 @@ Otherwise: output ONLY the reply text, no quotes or explanations.
 
             if cleaned.upper() == "SKIP" or cleaned.upper().startswith("SKIP"):
                 logger.info("Comment by @%s flagged as SKIP (spam/low-intent).", author)
-                return None
+                return ""
 
             lines = [l.strip() for l in cleaned.split("\n") if l.strip()]
             reply = lines[0] if lines else cleaned
@@ -283,5 +286,5 @@ Otherwise: output ONLY the reply text, no quotes or explanations.
         except Exception as e:
             logger.warning("Error evaluating reply with model %s: %s", model_name, e)
 
-    logger.error("Failed to evaluate reply after retries. Skipping.")
+    logger.error("Failed to evaluate reply after retries; leaving comment unprocessed for next scan.")
     return None

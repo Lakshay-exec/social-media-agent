@@ -270,14 +270,14 @@ def run_instagram_module(config: dict, state: dict) -> bool:
                     # Auto-Reply to Comment with upgraded intent analysis
                     if auto_reply and comment_id not in replied_set:
                         reply_msg = generate_reply(caption, author, comment_text, config)
-                        if reply_msg:
+                        if reply_msg == "":
+                            # Deliberate spam / low-intent skip -> record so we don't re-evaluate
+                            replied_set.add(comment_id)
+                        elif reply_msg:
                             res = reply_to_comment(comment_id, reply_msg, token)
                             if res and res.get("id"):
                                 replied_set.add(comment_id)
                                 replies_sent += 1
-                        else:
-                            # Skipped spam / low-intent comment -> record so we don't re-evaluate
-                            replied_set.add(comment_id)
 
             state["ig_liked_ids"] = list(liked_set)
             state["ig_replied_ids"] = list(replied_set)
