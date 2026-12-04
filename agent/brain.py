@@ -79,13 +79,21 @@ def _get_genai_client() -> genai.Client:
     )
 
 
+def _build_gen_config(model_name: str, temperature: float, max_output_tokens: int) -> types.GenerateContentConfig:
+    """Builds GenerateContentConfig, omitting thinking_budget for models that reject it."""
+    kwargs = {"temperature": temperature, "max_output_tokens": max_output_tokens}
+    if "3.5" not in model_name:
+        kwargs["thinking_config"] = types.ThinkingConfig(thinking_budget=0)
+    return types.GenerateContentConfig(**kwargs)
+
+
 def _run_post_generation(prompt: str, config: dict, label: str) -> str:
     """Shared Gemini generation + validation loop for Threads posts."""
     client = _get_genai_client()
-    primary_model = config.get("gemini_model", "gemini-3.5-flash-lite")
+    primary_model = config.get("gemini_model", "gemini-3.1-flash-lite")
 
     models_to_try = [primary_model]
-    for fallback in ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3-flash-preview"]:
+    for fallback in ["gemini-3.1-flash-lite", "gemini-3-flash-preview", "gemini-3.5-flash-lite"]:
         if fallback not in models_to_try:
             models_to_try.append(fallback)
 
@@ -97,11 +105,7 @@ def _run_post_generation(prompt: str, config: dict, label: str) -> str:
                 response = client.models.generate_content(
                     model=model_name,
                     contents=prompt,
-                    config=types.GenerateContentConfig(
-                        temperature=0.85,
-                        max_output_tokens=180,
-                        thinking_config=types.ThinkingConfig(thinking_budget=0),
-                    ),
+                    config=_build_gen_config(model_name, temperature=0.85, max_output_tokens=180),
                 )
 
                 raw_text = response.text or ""
@@ -253,38 +257,35 @@ Otherwise: output ONLY the reply text, no quotes or explanations.
 """
 
     models_to_try = [primary_model]
-    for fallback in ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3-flash-preview"]:
+    for fallback in ["gemini-3.1-flash-lite", "gemini-3-flash-preview", "gemini-3.5-flash-lite"]:
         if fallback not in models_to_try:
             models_to_try.append(fallback)
 
     for model_name in models_to_try:
-        try:
-            logger.info("Evaluating comment by @%s (model: %s)...", author, model_name)
-            response = client.models.generate_content(
-                model=model_name,
-                contents=prompt,
-                config=types.GenerateContentConfig(
-                    temperature=0.75,
-                    max_output_tokens=80,
-                    thinking_config=types.ThinkingConfig(thinking_budget=0),
-                ),
-            )
+        for attempt in range(2):
+            try:
+                logger.info("Evaluating comment by @%s (model: %s, attempt %d)...", author, model_name, attempt + 1)
+                response = client.models.generate_content(
+                    model=model_name,
+                    contents=prompt,
+                    config=_build_gen_config(model_name, temperature=0.75, max_output_tokens=80),
+                )
 
-            raw_text = (response.text or "").strip()
-            cleaned = _clean_generated_text(raw_text)
+                raw_text = (response.text or "").strip()
+                cleaned = _clean_generated_text(raw_text)
 
-            if cleaned.upper() == "SKIP" or cleaned.upper().startswith("SKIP"):
-                logger.info("Comment by @%s flagged as SKIP (spam/low-intent).", author)
-                return ""
+                if cleaned.upper() == "SKIP" or cleaned.upper().startswith("SKIP"):
+                    logger.info("Comment by @%s flagged as SKIP (spam/low-intent).", author)
+                    return ""
 
-            lines = [l.strip() for l in cleaned.split("\n") if l.strip()]
-            reply = lines[0] if lines else cleaned
+                lines = [l.strip() for l in cleaned.split("\n") if l.strip()]
+                reply = lines[0] if lines else cleaned
 
-            logger.info("Generated high-quality reply to @%s: %s", author, reply)
-            return reply
+                logger.info("Generated high-quality reply to @%s: %s", author, reply)
+                return reply
 
-        except Exception as e:
-            logger.warning("Error evaluating reply with model %s: %s", model_name, e)
+            except Exception as e:
+                logger.warning("Error evaluating reply with model %s (attempt %d): %s", model_name, attempt + 1, e)
 
     logger.error("Failed to evaluate reply after retries; leaving comment unprocessed for next scan.")
     return None
