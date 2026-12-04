@@ -82,10 +82,10 @@ def _get_genai_client() -> genai.Client:
 def _run_post_generation(prompt: str, config: dict, label: str) -> str:
     """Shared Gemini generation + validation loop for Threads posts."""
     client = _get_genai_client()
-    primary_model = config.get("gemini_model", "gemini-3.8-flash")
+    primary_model = config.get("gemini_model", "gemini-3.5-flash-lite")
 
     models_to_try = [primary_model]
-    for fallback in ["gemini-3-flash-preview", "gemini-3.1-flash-lite", "gemini-2.5-flash", "gemini-2.5-flash-lite"]:
+    for fallback in ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3-flash-preview"]:
         if fallback not in models_to_try:
             models_to_try.append(fallback)
 
@@ -216,7 +216,7 @@ def generate_reply(post_context: str, author: str, comment_text: str, config: di
     3. Drafts a complete, natural, witty peer response without awkward chopping.
     """
     client = _get_genai_client()
-    primary_model = config.get("gemini_model", "gemini-3.8-flash")
+    primary_model = config.get("gemini_model", "gemini-3.5-flash-lite")
     persona = config.get("persona", "A casual creator replying to comments.")
     custom_instructions = config.get("custom_instructions", "Keep it authentic, blunt, and natural.")
 
@@ -253,7 +253,7 @@ Otherwise: output ONLY the reply text, no quotes or explanations.
 """
 
     models_to_try = [primary_model]
-    for fallback in ["gemini-3-flash-preview", "gemini-3.1-flash-lite", "gemini-2.5-flash", "gemini-2.5-flash-lite"]:
+    for fallback in ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3-flash-preview"]:
         if fallback not in models_to_try:
             models_to_try.append(fallback)
 
