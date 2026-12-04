@@ -33,7 +33,7 @@
     "steam"
   ],
   "threads": {
-    "enabled": true,
+    "enabled": false,
     "auto_post": true,
     "auto_reply": true,
     "prefer_gaming_updates": true,
